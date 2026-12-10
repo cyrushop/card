@@ -235,6 +235,11 @@ class DownloadableMacApp(unittest.TestCase):
         with open(os.path.join(bin_dir, "open"), "w") as f:  # stand-in for macOS's open
             f.write('#!/bin/bash\necho "$@" >> "%s"\n' % os.path.join(self.tmp.name, "open.log"))
         os.chmod(os.path.join(bin_dir, "open"), 0o755)
+        # Stand-in for curl (every Mac has it; slim CI images may not): exit 0 when the server answers.
+        with open(os.path.join(bin_dir, "curl"), "w") as f:
+            f.write("#!%s\nimport sys, urllib.request\ntry:\n    urllib.request.urlopen(sys.argv[-1], timeout=1)\n"
+                    "except Exception:\n    sys.exit(7)\n" % sys.executable)
+        os.chmod(os.path.join(bin_dir, "curl"), 0o755)
         s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
         env = dict(os.environ, HOME=home, PATH=bin_dir + os.pathsep + os.environ["PATH"], OPCG_PORT=str(port))
         out = subprocess.run(["bash", launcher], env=env, capture_output=True, text=True, timeout=60)
