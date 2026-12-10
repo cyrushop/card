@@ -827,7 +827,7 @@
     const counts = st => state.decks.filter(d => d.status === st).length;
     el.innerHTML = `
       ${DEMO ? '<div class="demo-banner"><b>示範版</b>：卡圖、卡名、效果、價格及牌組均為示範資料（斯摩格 OP10-001 及 RG Luffy 卡表除外）。在此所作的修改只儲存於本機。正式版本請在電腦執行 <code>python3 serve.py</code>。</div>' : (CARDS.length ? '' : noDataNotice('卡表'))}
-      ${VERSION.number ? `<div class="home-ver" title="程式版本">版本 ${esc(VERSION.number)}${VERSION.date ? ` · ${esc(VERSION.date)}` : ''}</div>` : ''}
+      ${VERSION.number ? `<div class="home-ver"><button class="linkish" data-go="settings" title="程式版本：按此到「設定」檢查程式更新">版本 ${esc(VERSION.number)}${VERSION.date ? ` · ${esc(VERSION.date)}` : ''}</button></div>` : ''}
       <div class="hero-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
         <input type="search" id="h-q" placeholder="路飛 OP08, c5, p6000…" autocomplete="off" enterkeyhint="search">${help(SEARCH_HELP, '搜尋語法')}</div>
       <div id="h-results"></div>
@@ -1890,6 +1890,8 @@
     if (serverOk && !autoInfo) {
       fetch('/api/auto', { cache: 'no-store' }).then(r => r.json()).then(j => {
         autoInfo = j;
+        // The online version is updated by deploys: no program update there.
+        const ap = $('#app-panel'); if (ap && j.cloud) ap.hidden = true;
         if (current === 'settings') { panel.innerHTML = '<h2>更新方式</h2>' + autoPanelHtml(); $$('[data-bot]', panel).forEach(bindBotButton); }
       }).catch(() => { /* older server without /api/auto */ });
     }
@@ -1918,6 +1920,10 @@
             <pre id="bot-log" class="muted" style="max-height:260px;overflow:auto"></pre>` : noDataNotice('伺服器').replace('未有伺服器資料。', 'BOT 需要在電腦上執行。')}</div>
         </div>
         <div class="panel" id="auto-panel"><h2>更新方式</h2>${autoPanelHtml()}</div>
+        ${serverOk ? `<div class="panel" id="app-panel"><h2>程式版本</h2>
+          <p>目前版本：<b>${esc(VERSION.number || '未知')}</b>${VERSION.date ? ` · ${esc(VERSION.date)}` : ''}</p>
+          <div class="actions"><button data-bot="app-check">檢查程式更新</button><button class="primary" data-bot="app-update">更新程式</button>
+            ${help('從網上（GitHub）取得最新版本的程式，取代程式檔案。你的卡庫、卡表、卡圖及價格（data 資料夾）不會被改動。<br>更新後頁面會自動重新載入；如記錄提示，請關閉並重新開啟程式。', '程式更新說明')}</div></div>` : ''}
         <div class="panel"><h2>設定</h2>
           <label><input type="checkbox" id="set-par"${settings().includeParallels ? ' checked' : ''}> 計算牌組時計入異圖及 SP</label>
           ${help('勾選後，計算牌組是否齊卡時會一併計入異圖及 SP。售出牌組時會先扣除普通版。', '異圖說明')}
@@ -1987,6 +1993,11 @@
     log.scrollTop = log.scrollHeight;
     $$('[data-bot]').forEach(b => { b.disabled = Object.values(jobs).some(x => x.running); });
     if (job.running) pollBot.t = setTimeout(() => pollBot(key), 1500);
+    else if (name === 'app-check' && job.code === 0) toast((job.log.match(/更新結果：(.*)/) || [])[1] || '已檢查');
+    else if (name === 'app-update' && job.code === 0) {
+      toast((job.log.match(/更新結果：(.*)/) || [])[1] || '已更新');
+      setTimeout(() => location.reload(), 4000);
+    }
     else if (name && job.code === 0) { toast('完成，正在重新載入…'); setTimeout(() => location.reload(), 1200); }
     else if (name && job.code) toast('BOT 執行失敗，請查看記錄');
   }

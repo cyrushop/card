@@ -149,5 +149,44 @@ class MacPillowOffer(unittest.TestCase):
             self.assertLess(s.index("offer_pillow"), s.index("serve.py --port"), "asked before the app starts")
 
 
+class MacApp(unittest.TestCase):
+    """tools/make_mac_app.sh: builds the Mac app (tested with a stand-in for macOS's osacompile)."""
+
+    def build(self, folder_name):
+        with tempfile.TemporaryDirectory() as tmp:
+            home, bin_dir = os.path.join(tmp, "home"), os.path.join(tmp, "bin")
+            root = os.path.join(tmp, folder_name)
+            os.makedirs(bin_dir); os.makedirs(home); os.makedirs(os.path.join(root, "tools", "mac"))
+            for rel in ("tools/make_mac_app.sh", "tools/mac_pillow.sh", "tools/mac/icon.png"):
+                with open(os.path.join(HERE, "..", rel), "rb") as src, open(os.path.join(root, rel), "wb") as dst:
+                    dst.write(src.read())
+            with open(os.path.join(bin_dir, "osacompile"), "w") as f:
+                f.write('#!/bin/bash\n[ "$1" = -s ] && [ "$2" = -o ] || exit 9\n'
+                        'mkdir -p "$3/Contents/Resources" && cp "$4" "$3/Contents/Resources/main.applescript"\n')
+            os.chmod(os.path.join(bin_dir, "osacompile"), 0o755)
+            # Pillow counts as declined, so the test never asks a question.
+            os.makedirs(os.path.join(root, "data")); open(os.path.join(root, "data", ".no-pillow"), "w").close()
+            env = dict(os.environ, HOME=home, PATH=bin_dir + os.pathsep + os.environ["PATH"])
+            out = subprocess.run(["bash", os.path.join(root, "tools", "make_mac_app.sh")], env=env,
+                                 capture_output=True, text=True, timeout=60)
+            script = os.path.join(home, "Applications", "OPCG 卡庫.app", "Contents", "Resources", "main.applescript")
+            return out, read(script) if os.path.exists(script) else "", root
+
+    def test_builds_a_stay_open_app_for_this_folder(self):
+        out, script, root = self.build("card main's")
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertIn('property appRoot : "%s"' % root, script, "the folder, even with a space and an apostrophe")
+        # The server alone goes to the background, so the app does not wait and stops the right process.
+        self.assertIn("&& { nohup ", script)
+        self.assertIn("< /dev/null & echo $!; }", script)
+        self.assertIn('do shell script "kill " & serverPID', script)
+        self.assertIn("on quit", script)
+        self.assertIn("--app=", script)
+        self.assertIn("open location appURL", script, "default browser when Chrome is not there")
+
+    def test_launcher_runs_the_builder(self):
+        self.assertIn("bash tools/make_mac_app.sh", read(os.path.join(HERE, "..", "OPCG-MakeApp.command")))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

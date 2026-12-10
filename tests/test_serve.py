@@ -64,6 +64,17 @@ class Files(ServerCase):
             self.assertEqual(self.req("GET", p)[0], 404, p)
         self.assertEqual(self.req("GET", "/")[0], 302)
 
+    def test_program_update_only_on_a_computer(self):
+        self.assertIn("app-update", serve.BOTS)
+        saved = dict(serve.BOTS)
+        try:
+            serve.drop_local_only_bots()
+            self.assertNotIn("app-update", serve.BOTS)
+            self.assertNotIn("app-check", serve.BOTS)
+            self.assertIn("update", serve.BOTS, "card updates stay")
+        finally:
+            serve.BOTS.clear(); serve.BOTS.update(saved)
+
     def test_new_versions_show_on_reload(self):
         # The program is checked with the server on every load; card pictures may be kept for a week.
         for p in ("/app/", "/app/app.js", "/app/version.js"):
