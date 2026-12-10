@@ -410,3 +410,20 @@ main { position: relative; z-index: 1; }
 .short-note .warn, .short-sum .warn { color: var(--accent); }
 .short-note .ok { color: var(--ok); }
 .short-sum { margin: -4px 0 10px; }
+
+/* v1.38: one-tap light / dark switch in the top bar */
+#theme-btn { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px; font-size: 12px; flex: none; }
+#theme-btn svg { width: 16px; height: 16px; }
+#theme-btn .i-moon { fill: currentColor; }
+#theme-btn .i-sun { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+#theme-btn .i-sun circle { fill: currentColor; stroke: none; }
+#theme-btn .i-sun { display: none; }
+#theme-btn.is-dark .i-sun { display: block; }
+#theme-btn.is-dark .i-moon { display: none; }
+@media (max-width: 640px) {
+  .top { flex-wrap: nowrap; }
+  .top h1 { flex: none; }
+  #save-state { flex: 1 1 auto; min-width: 0; max-width: none; text-align: right; }
+  #theme-btn .theme-label { display: none; }
+  #theme-btn { padding: 6px 8px; }
+}

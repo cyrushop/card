@@ -2013,10 +2013,7 @@
     });
     const theme = $('#theme');
     theme.value = document.documentElement.dataset.theme || '';
-    theme.addEventListener('change', () => {
-      if (theme.value) document.documentElement.dataset.theme = theme.value; else delete document.documentElement.dataset.theme;
-      try { localStorage.setItem('opcg-theme', theme.value); } catch (e) { /* ignore */ }
-    });
+    theme.addEventListener('change', () => setTheme(theme.value));
     $('#wipe').addEventListener('click', async () => {
       if (!(await ask('確定要清除所有卡庫及牌組資料？建議先匯出備份。', { ok: '清除', danger: true }))) return;
       state = blankState(); save(); toast('已清除'); renderSettings();
@@ -2063,7 +2060,36 @@
   }
 
   // ---------------------------------------------------------------- boot
+  // Light / dark: '' follows the computer, 'light' or 'dark' is the user's own choice.
+  // The top-bar button flips between light and dark; 設定 also offers 跟系統.
+  const darkQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+  function isDark() {
+    const t = document.documentElement.dataset.theme;
+    return t ? t === 'dark' : !!(darkQuery && darkQuery.matches);
+  }
+  function paintThemeBtn() {
+    const b = $('#theme-btn');
+    if (!b) return;
+    const dark = isDark();
+    b.classList.toggle('is-dark', dark);
+    b.querySelector('.theme-label').textContent = dark ? '淺色' : '深色';
+    b.title = dark ? '轉為淺色' : '轉為深色';
+    b.setAttribute('aria-label', b.title);
+  }
+  function setTheme(v) {
+    if (v) document.documentElement.dataset.theme = v; else delete document.documentElement.dataset.theme;
+    try { localStorage.setItem('opcg-theme', v || ''); } catch (e) { /* ignore */ }
+    const sel = $('#theme');
+    if (sel) sel.value = v || '';
+    paintThemeBtn();
+  }
   try { const t = localStorage.getItem('opcg-theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) { /* ignore */ }
+  if ($('#theme-btn')) $('#theme-btn').addEventListener('click', () => setTheme(isDark() ? 'light' : 'dark'));
+  if (darkQuery) {
+    const onSys = () => paintThemeBtn();
+    if (darkQuery.addEventListener) darkQuery.addEventListener('change', onSys); else if (darkQuery.addListener) darkQuery.addListener(onSys);
+  }
+  paintThemeBtn();
   load().then(() => {
     let tab = 'home';
     try { tab = localStorage.getItem('opcg-tab') || tab; } catch (e) { /* ignore */ }
