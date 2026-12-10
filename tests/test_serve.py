@@ -54,7 +54,7 @@ class ServerCase(unittest.TestCase):
 
 class Files(ServerCase):
     def test_only_app_and_public_data_are_served(self):
-        allowed = ["/app/", "/app/app.js", "/app/engine.js", "/data/cards.js", "/data/images/OP01-001.png"]
+        allowed = ["/app/", "/app/app.js", "/app/engine.js", "/app/compass.png", "/app/favicon.png", "/data/cards.js", "/data/images/OP01-001.png"]
         blocked = ["/serve.py", "/bot/net.py", "/tests/test_serve.py", "/README.md", "/data/pin.txt",
                    "/data/collection.json", "/data/images/manifest.json", "/data/raw/1.html",
                    "/app/../serve.py", "/app/%2e%2e/serve.py", "/data/../serve.py", "/.git/config"]
