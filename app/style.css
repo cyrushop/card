@@ -353,6 +353,25 @@ h2 .help-wrap, h3 .help-wrap, summary .help-wrap { margin-left: 4px; }
   background: var(--panel); border: 1px dashed var(--accent); border-radius: 10px; }
 .ph[hidden] { display: none; }
 
+/* Brand: the compass from the app icon (app/compass.png is a white compass on a clear background,
+   used as a mask so it takes the theme's red). A small mark beside the title, and two faint
+   compasses behind the pages, only partly on screen; the large one turns very slowly. */
+.top h1 { display: flex; align-items: center; gap: 8px; }
+.top h1::before { content: ""; flex: none; width: 24px; height: 24px; background: var(--accent);
+  -webkit-mask: url(compass.png) center / contain no-repeat; mask: url(compass.png) center / contain no-repeat; }
+.bg-deco { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 0; --deco: .075; }
+.bg-deco i { position: absolute; display: block; aspect-ratio: 1; background: var(--accent);
+  -webkit-mask: url(compass.png) center / contain no-repeat; mask: url(compass.png) center / contain no-repeat; }
+.bg-deco .c1 { --s: min(82vw, 640px); width: var(--s); right: calc(var(--s) * -0.3); bottom: calc(var(--s) * -0.24);
+  opacity: var(--deco); transform: rotate(-14deg); animation: deco-turn 360s linear infinite; }
+.bg-deco .c2 { --s: min(42vw, 280px); width: var(--s); left: calc(var(--s) * -0.42); top: 96px;
+  opacity: calc(var(--deco) * .7); transform: rotate(28deg); }
+@keyframes deco-turn { from { transform: rotate(-14deg); } to { transform: rotate(346deg); } }
+@media (prefers-reduced-motion: reduce) { .bg-deco .c1 { animation: none; } }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .bg-deco { --deco: .1; } }
+:root[data-theme="dark"] .bg-deco { --deco: .1; }
+main { position: relative; z-index: 1; }
+
 /* rarity ticks: one row, tap to show / hide each rarity */
 .rar-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: -4px 0 12px; }
 .rar-pick .chip { cursor: pointer; font-size: 13px; padding: 4px 12px; color: var(--ink); }

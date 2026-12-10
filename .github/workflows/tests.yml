@@ -52,6 +52,7 @@ jobs:
           bash -n tools/mac_pillow.sh
           bash -n tools/make_mac_app.sh
           bash -n OPCG-MakeApp.command
+          bash -n tools/mac/launcher.sh
           bash -n deploy/deploy.sh
           bash -n deploy/setup-github-deploy.sh
 

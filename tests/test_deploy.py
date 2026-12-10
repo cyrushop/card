@@ -2,6 +2,7 @@
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -186,6 +187,80 @@ class MacApp(unittest.TestCase):
 
     def test_launcher_runs_the_builder(self):
         self.assertIn("bash tools/make_mac_app.sh", read(os.path.join(HERE, "..", "OPCG-MakeApp.command")))
+
+
+class DownloadableMacApp(unittest.TestCase):
+    """tools/build_mac_app.py: the zip people download, and the launcher inside it."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.zip = os.path.join(self.tmp.name, "OPCG-Mac.zip")
+        out = subprocess.run([sys.executable, os.path.join(HERE, "..", "tools", "build_mac_app.py"), self.zip],
+                             capture_output=True, text=True, timeout=120)
+        self.assertEqual(out.returncode, 0, out.stderr)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_bundle(self):
+        import plistlib
+        import zipfile
+        with zipfile.ZipFile(self.zip) as z:
+            names = z.namelist()
+            info = z.getinfo("OPCG 卡庫.app/Contents/MacOS/OPCG")
+            plist = plistlib.loads(z.read("OPCG 卡庫.app/Contents/Info.plist"))
+        self.assertEqual((info.external_attr >> 16) & 0o777, 0o755, "the launcher stays runnable after unzipping")
+        self.assertEqual(plist["CFBundleExecutable"], "OPCG")
+        self.assertRegex(plist["CFBundleShortVersionString"], r"^1\.\d+$")
+        card = "OPCG 卡庫.app/Contents/Resources/card/"
+        for need in ("serve.py", "app/index.html", "app/version.js", "bot/self_update.py", "bot/scrape_cards.py"):
+            self.assertIn(card + need, names)
+        self.assertFalse([n for n in names if "/card/data/" in n or "/card/tests/" in n or "__pycache__" in n])
+
+    def test_launcher_installs_uses_card_main_data_and_quits(self):
+        import socket
+        import time
+        import urllib.request
+        import zipfile
+        home = os.path.join(self.tmp.name, "home")
+        os.makedirs(os.path.join(home, "card-main", "data"))
+        with open(os.path.join(home, "card-main", "data", "collection.json"), "w") as f:
+            f.write('{"owned": {"OP01-001": 5}}')
+        app = os.path.join(self.tmp.name, "unz")
+        with zipfile.ZipFile(self.zip) as z:
+            z.extractall(app)
+        launcher = os.path.join(app, "OPCG 卡庫.app", "Contents", "MacOS", "OPCG")
+        os.chmod(launcher, 0o755)
+        bin_dir = os.path.join(self.tmp.name, "bin"); os.makedirs(bin_dir)
+        with open(os.path.join(bin_dir, "open"), "w") as f:  # stand-in for macOS's open
+            f.write('#!/bin/bash\necho "$@" >> "%s"\n' % os.path.join(self.tmp.name, "open.log"))
+        os.chmod(os.path.join(bin_dir, "open"), 0o755)
+        # Stand-in for curl (every Mac has it; slim CI images may not): exit 0 when the server answers.
+        with open(os.path.join(bin_dir, "curl"), "w") as f:
+            f.write("#!%s\nimport sys, urllib.request\ntry:\n    urllib.request.urlopen(sys.argv[-1], timeout=1)\n"
+                    "except Exception:\n    sys.exit(7)\n" % sys.executable)
+        os.chmod(os.path.join(bin_dir, "curl"), 0o755)
+        s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
+        env = dict(os.environ, HOME=home, PATH=bin_dir + os.pathsep + os.environ["PATH"], OPCG_PORT=str(port))
+        out = subprocess.run(["bash", launcher], env=env, capture_output=True, text=True, timeout=60)
+        base = "http://127.0.0.1:%d" % port
+        try:
+            self.assertEqual(out.returncode, 0, out.stderr)
+            self.assertIn("/app/", read(os.path.join(self.tmp.name, "open.log")), "the window was opened")
+            state = urllib.request.urlopen(base + "/api/state", timeout=5).read().decode()
+            self.assertIn("OP01-001", state, "the collection in ~/card-main/data is used")
+            support = os.path.join(home, "Library", "Application Support", "OPCG 卡庫")
+            self.assertTrue(os.path.isfile(os.path.join(support, "program", "serve.py")), "program installed")
+        finally:
+            urllib.request.urlopen(urllib.request.Request(base + "/api/quit", method="POST"), timeout=5).read()
+        for _ in range(20):
+            try:
+                urllib.request.urlopen(base + "/app/", timeout=1)
+                time.sleep(0.2)
+            except OSError:
+                break
+        else:
+            self.fail("關閉程式 did not stop the server")
 
 
 if __name__ == "__main__":

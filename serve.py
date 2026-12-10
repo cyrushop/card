@@ -297,6 +297,11 @@ class Handler(SimpleHTTPRequestHandler):
             return None
         if self._deny():
             return
+        if self.path == "/api/quit" and not CLOUD:
+            # Computer version: 「關閉程式」 stops this server (the Mac app leaves it running in the background).
+            self._json({"ok": True})
+            threading.Thread(target=self.server.shutdown, daemon=True).start()
+            return None
         if self.path.startswith("/api/bot/"):
             name = self.path.rsplit("/", 1)[1]
             if name not in BOTS:
