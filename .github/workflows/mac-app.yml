@@ -1,0 +1,42 @@
+name: mac-app
+
+# Builds the downloadable Mac app (OPCG-Mac.zip) after the tests pass on main, and puts it on the
+# "mac-app" release, so it can always be downloaded from
+#   https://github.com/cyrushop/card/releases/download/mac-app/OPCG-Mac.zip
+on:
+  workflow_run:
+    workflows: [tests]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - name: Install Pillow (for the app icon)
+        run: pip install --no-cache-dir pillow==11.3.0
+
+      - name: Build OPCG-Mac.zip
+        run: python tools/build_mac_app.py dist/OPCG-Mac.zip
+
+      - name: Publish on the mac-app release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(sed -n "s/.*number: '\([^']*\)'.*/\1/p" app/version.js)
+          NOTES="OPCG 卡庫 Mac App，版本 ${VERSION}。下載 OPCG-Mac.zip，按兩下解壓，把「OPCG 卡庫」拖到「應用程式」。"
+          if ! gh release view mac-app >/dev/null 2>&1; then
+            gh release create mac-app --title "OPCG 卡庫 Mac App" --notes "$NOTES" --latest=false
+          fi
+          gh release edit mac-app --title "OPCG 卡庫 Mac App ${VERSION}" --notes "$NOTES"
+          gh release upload mac-app dist/OPCG-Mac.zip --clobber
+          echo "Published OPCG-Mac.zip (${VERSION})" >> "$GITHUB_STEP_SUMMARY"

@@ -1923,7 +1923,9 @@
         ${serverOk ? `<div class="panel" id="app-panel"><h2>程式版本</h2>
           <p>目前版本：<b>${esc(VERSION.number || '未知')}</b>${VERSION.date ? ` · ${esc(VERSION.date)}` : ''}</p>
           <div class="actions"><button data-bot="app-check">檢查程式更新</button><button class="primary" data-bot="app-update">更新程式</button>
-            ${help('從網上（GitHub）取得最新版本的程式，取代程式檔案。你的卡庫、卡表、卡圖及價格（data 資料夾）不會被改動。<br>更新後頁面會自動重新載入；如記錄提示，請關閉並重新開啟程式。', '程式更新說明')}</div></div>` : ''}
+            ${help('從網上（GitHub）取得最新版本的程式，取代程式檔案。你的卡庫、卡表、卡圖及價格（data 資料夾）不會被改動。<br>更新後頁面會自動重新載入；如記錄提示，請關閉並重新開啟程式。', '程式更新說明')}</div>
+          <div class="actions" style="margin-top:10px"><button id="app-quit">關閉程式</button>
+            ${help('停止在背景運行的程式（本機伺服器）。之後關閉這個視窗即可；下次按 OPCG 卡庫 會重新開啟。', '關閉程式說明')}</div></div>` : ''}
         <div class="panel"><h2>設定</h2>
           <label><input type="checkbox" id="set-par"${settings().includeParallels ? ' checked' : ''}> 計算牌組時計入異圖及 SP</label>
           ${help('勾選後，計算牌組是否齊卡時會一併計入異圖及 SP。售出牌組時會先扣除普通版。', '異圖說明')}
@@ -1946,6 +1948,16 @@
     $('#set-rate').addEventListener('change', e => { settings().rate = e.target.value === '' ? '' : Number(e.target.value); save(); toast('已更新匯率'); });
     $('#set-factor').value = settings().factor ?? 1;
     $('#set-factor').addEventListener('change', e => { settings().factor = e.target.value === '' ? 1 : Number(e.target.value); save(); toast('已更新係數'); });
+    const quitBtn = $('#app-quit');
+    if (quitBtn) quitBtn.addEventListener('click', async () => {
+      if (!(await ask('關閉程式？未儲存的改動會先儲存。', { ok: '關閉' }))) return;
+      // Send any change not yet saved before the server stops.
+      clearTimeout(saveTimer);
+      for (let i = 0; i < 30 && saving; i++) await new Promise(r => setTimeout(r, 100));
+      if (dirty) await flush();
+      try { await fetch('/api/quit', { method: 'POST' }); } catch (e) { /* the server is gone */ }
+      document.body.innerHTML = '<div style="padding:40px;font:16px system-ui;text-align:center">程式已關閉，可以關閉這個視窗。<br><br>下次按「OPCG 卡庫」會重新開啟。</div>';
+    });
     $('#exp').addEventListener('click', () => download('opcg-backup-' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify(state, null, 1), 'application/json'));
     $('#exp-csv').addEventListener('click', () => {
       const price = pricer();

@@ -75,6 +75,27 @@ class Files(ServerCase):
         finally:
             serve.BOTS.clear(); serve.BOTS.update(saved)
 
+    def test_quit_stops_the_computer_version_only(self):
+        quiet = type("QuietHandler", (serve.Handler,), {"log_message": lambda *a: None})
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), quiet)
+        t = threading.Thread(target=srv.serve_forever, daemon=True); t.start()
+        port = srv.server_address[1]
+
+        def post(path):
+            c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            c.request("POST", path); r = c.getresponse(); r.read(); c.close()
+            return r.status
+        try:
+            serve.CLOUD = True
+            self.assertEqual(post("/api/quit"), 404, "online: no quit")
+            serve.CLOUD = False
+            self.assertEqual(post("/api/quit"), 200)
+            t.join(5)
+            self.assertFalse(t.is_alive(), "the server stopped")
+        finally:
+            serve.CLOUD = False
+            srv.server_close()
+
     def test_new_versions_show_on_reload(self):
         # The program is checked with the server on every load; card pictures may be kept for a week.
         for p in ("/app/", "/app/app.js", "/app/version.js"):

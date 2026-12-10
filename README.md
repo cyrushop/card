@@ -28,7 +28,18 @@
 
 如電腦未安裝 Python，啟動檔會請 Mac 安裝「Command Line Developer Tools」（內含 Python 3），安裝後再按兩下即可。如 BOT 顯示 `CERTIFICATE_VERIFY_FAILED`：到「應用程式 → Python 3.x」按兩下 `Install Certificates.command`。
 
-## Mac App（裝在本機，按一下即開）
+## Mac App（下載即用）
+
+1. 下載 **https://github.com/cyrushop/card/releases/download/mac-app/OPCG-Mac.zip** ，按兩下解壓，把 **OPCG 卡庫** 拖到「應用程式」，亦可拖到 Dock。
+2. 第一次開啟：App 由網上下載，未經 Apple 公證，Mac 會阻止開啟。
+   * macOS 14 或更早：在「應用程式」對 OPCG 卡庫按右鍵 →「打開」→「打開」。
+   * macOS 15 或更新：先按「完成」，到「系統設定 → 私隱與保安」捲至最底按「仍要打開」。
+   * 亦可在終端機執行 `xattr -dr com.apple.quarantine "/Applications/OPCG 卡庫.app"`，然後再開啟。
+3. 之後按 OPCG 卡庫 即開啟（有 Google Chrome 時為獨立視窗，否則用預設瀏覽器）。程式在背景運行；要停止，按「設定 → 程式版本 → 關閉程式」。
+4. 程式及資料放在 `~/Library/Application Support/OPCG 卡庫/`。如電腦已有 `~/card-main/data`（用 OPCG-Start.command 時的卡庫），App 會直接使用那份資料。需要 Python 3（如未安裝，App 會請 Mac 安裝「Command Line Developer Tools」）。
+5. 更新：App 內按「檢查新系列及卡圖」／「更新價格」更新卡及價格；「設定 → 程式版本 → 更新程式」更新程式本身。這個下載檔會在每次合併改動後自動重新建立（`.github/workflows/mac-app.yml`，以 `tools/build_mac_app.py` 打包）。
+
+## Mac App（在本機自行建立）
 
 1. 先照上面第 1 步下載（或更新）`card-main` 資料夾。
 2. 在 `card-main` 按兩下 **`OPCG-MakeApp.command`**（或在終端機執行 `bash card-main/tools/make_mac_app.sh`）。它會在「應用程式」（`~/Applications`）建立 **OPCG 卡庫.app**，並在 Finder 顯示；可把它拖到 Dock。
