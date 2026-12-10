@@ -28,6 +28,18 @@
 
 如電腦未安裝 Python，啟動檔會請 Mac 安裝「Command Line Developer Tools」（內含 Python 3），安裝後再按兩下即可。如 BOT 顯示 `CERTIFICATE_VERIFY_FAILED`：到「應用程式 → Python 3.x」按兩下 `Install Certificates.command`。
 
+## Mac App（裝在本機，按一下即開）
+
+1. 先照上面第 1 步下載（或更新）`card-main` 資料夾。
+2. 在 `card-main` 按兩下 **`OPCG-MakeApp.command`**（或在終端機執行 `bash card-main/tools/make_mac_app.sh`）。它會在「應用程式」（`~/Applications`）建立 **OPCG 卡庫.app**，並在 Finder 顯示；可把它拖到 Dock。
+3. 之後按 **OPCG 卡庫** 就會開啟程式，不用開終端機：
+   * 已安裝 Google Chrome：以獨立視窗開啟（沒有分頁及網址列）；否則以預設瀏覽器開啟。
+   * 結束：在 Dock 的 OPCG 卡庫按右鍵 →「結束」，伺服器一併停止。
+   * 你的卡庫仍放在 `card-main/data`。如移動了 `card-main` 資料夾，再按一次 `OPCG-MakeApp.command` 即可。
+4. **在 App 內上網更新**：
+   * 新系列、新卡、卡圖：主頁或「設定」按「檢查新系列及卡圖」；價格按「更新價格」。
+   * 程式本身：「設定 → 程式版本」按「檢查程式更新」／「更新程式」（主頁右上角的版本號亦可按）。程式由 GitHub 下載最新版本，只取代程式檔案，`data` 資料夾（卡庫、卡表、卡圖、價格）不會改動。如提示「請關閉並重新開啟程式」，在 Dock 結束 App 再開啟即可。網上版本沒有這個按鈕（由自動部署更新）。
+
 ## 其他電腦：快速開始
 
 需要 Python 3.9 或以上版本（無須安裝其他套件）。

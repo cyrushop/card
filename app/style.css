@@ -360,6 +360,8 @@ h2 .help-wrap, h3 .help-wrap, summary .help-wrap { margin-left: 4px; }
 
 /* home: app version, top right */
 .home-ver { text-align: right; font-size: 12px; color: var(--muted); margin: -6px 2px 6px; }
+.home-ver .linkish { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; }
+.home-ver .linkish:hover { text-decoration: underline; }
 
 /* home: new series release dates */
 .release-due { border-color: var(--accent); border-style: solid; }

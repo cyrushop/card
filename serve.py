@@ -50,7 +50,17 @@ BOTS = {
     "products": [os.path.join(ROOT, "bot", "scrape_products.py")],  # release dates of new series
     "auto": [os.path.join(ROOT, "bot", "auto_update.py"), "--force"],     # 「立即執行一次」
     "auto-check": [os.path.join(ROOT, "bot", "auto_update.py")],          # scheduled check: runs only what is due
+    # Computer version only (left out online): check GitHub for a newer program, and update to it.
+    "app-check": [os.path.join(ROOT, "bot", "self_update.py"), "--check"],
+    "app-update": [os.path.join(ROOT, "bot", "self_update.py")],
 }
+LOCAL_ONLY_BOTS = ("app-check", "app-update")
+
+
+def drop_local_only_bots():
+    """Online version: no program update from the app (it is updated by deploys)."""
+    for name in LOCAL_ONLY_BOTS:
+        BOTS.pop(name, None)
 AUTO_CHECK_EVERY = 30 * 60  # seconds, computer version only (online: Cloud Scheduler)
 # Files under data/ the browser may load. Everything else there (collection.json,
 # backups, raw pages, the PIN) is only reachable through the API.
@@ -350,6 +360,8 @@ def main(argv=None):
               "otherwise anyone with the address could open your collection.", file=sys.stderr)
         return 2
     CLOUD = bool(args.cloud)
+    if CLOUD:
+        drop_local_only_bots()
     port = args.port or (int(os.environ.get("PORT", "8080")) if args.cloud else 8765)
     host = "0.0.0.0" if (args.lan or args.cloud) else "127.0.0.1"
     os.makedirs(DATA, exist_ok=True)
