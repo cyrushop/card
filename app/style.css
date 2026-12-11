@@ -353,6 +353,16 @@ h2 .help-wrap, h3 .help-wrap, summary .help-wrap { margin-left: 4px; }
   background: var(--panel); border: 1px dashed var(--accent); border-radius: 10px; }
 .ph[hidden] { display: none; }
 
+/* Notices with a button that fetches what is missing */
+.fetch-notice .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 10px; }
+.fetch-notice .fetch-log { margin-top: 8px; }
+/* 設定 → 工具: 開箱 and 熱門牌組 */
+.tools-panel { margin-bottom: 16px; }
+.tool-btns { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+.tool-btns button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 12px 14px; text-align: left; }
+.tool-btns button b { font-size: 16px; }
+.tool-btns button span { color: var(--muted); font-size: 12px; }
+
 /* Brand: the compass from the app icon (app/compass.png is a white compass on a clear background,
    used as a mask so it takes the theme's red). A small mark beside the title, and two faint
    compasses behind the pages, only partly on screen; the large one turns very slowly. */
@@ -400,3 +410,20 @@ main { position: relative; z-index: 1; }
 .short-note .warn, .short-sum .warn { color: var(--accent); }
 .short-note .ok { color: var(--ok); }
 .short-sum { margin: -4px 0 10px; }
+
+/* v1.38: one-tap light / dark switch in the top bar */
+#theme-btn { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px; font-size: 12px; flex: none; }
+#theme-btn svg { width: 16px; height: 16px; }
+#theme-btn .i-moon { fill: currentColor; }
+#theme-btn .i-sun { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+#theme-btn .i-sun circle { fill: currentColor; stroke: none; }
+#theme-btn .i-sun { display: none; }
+#theme-btn.is-dark .i-sun { display: block; }
+#theme-btn.is-dark .i-moon { display: none; }
+@media (max-width: 640px) {
+  .top { flex-wrap: nowrap; }
+  .top h1 { flex: none; }
+  #save-state { flex: 1 1 auto; min-width: 0; max-width: none; text-align: right; }
+  #theme-btn .theme-label { display: none; }
+  #theme-btn { padding: 6px 8px; }
+}

@@ -349,7 +349,7 @@
   }
   /** Small price-trend line from [[date, value], ...]. */
   function sparkline(history, w, h) {
-    if (!history || history.length < 2) return '<span class="muted" style="font-size:12px">歷史資料不足，未能繪製走勢（BOT 每次更新會新增一點）</span>';
+    if (!history || history.length < 2) return '<span class="muted" style="font-size:12px">歷史資料不足，未能繪製走勢（每次更新價格會新增一點）</span>';
     w = w || 260; h = h || 56;
     const vals = history.map(x => Number(x[1]));
     const min = Math.min(...vals), max = Math.max(...vals), span = max - min || 1;
@@ -390,21 +390,49 @@
   }
   function barClass(p) { return p >= 0.999 ? '' : p >= 0.8 ? 'mid' : 'low'; }
   function uid() { return 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+  // What a page needs when its data is missing, and the button that fetches it.
+  const FETCH = {
+    '卡表': { text: '還未下載卡表。', bot: 'cards', btn: '下載卡表', note: '約 1–2 分鐘；卡圖之後可按「檢查新系列及卡圖」存到電腦。' },
+    '熱門牌組': { text: '還未下載熱門牌組。', bot: 'decks', btn: '下載熱門牌組', note: '' },
+    '價格': { text: '還未有自動價格（悠々亭日版售價 × 匯率）。', bot: 'prices', btn: '更新價格', note: '亦可在下方或卡的詳細頁自行輸入價格。' },
+  };
   function noDataNotice(what) {
-    return `<div class="notice"><b>未有${what}資料。</b> 請在電腦執行 BOT：
-      <pre>python3 bot/scrape_cards.py --images\npython3 bot/scrape_decks.py</pre>
-      或執行 <code>python3 serve.py</code>，開啟 http://localhost:8765，在「設定」按「更新」。</div>`;
+    const f = FETCH[what] || { text: `還未有${what}。`, bot: 'update', btn: '立即下載', note: '' };
+    if (!serverOk) return `<div class="notice"><b>${esc(f.text)}</b> 請用電腦上的「OPCG 卡庫」開啟本程式，再按「${esc(f.btn)}」。</div>`;
+    return `<div class="notice fetch-notice"><b>${esc(f.text)}</b>
+      <div class="actions"><button class="primary" data-fetch="${f.bot}">${esc(f.btn)}</button>${f.note ? `<span class="muted small">${esc(f.note)}</span>` : ''}</div>
+      <div class="muted small fetch-log" hidden></div></div>`;
+  }
+  /** A notice's button: run the bot, show its progress in the notice, reload when done. */
+  async function runFetch(btn) {
+    const box = btn.closest('.notice').querySelector('.fetch-log');
+    const bot = btn.dataset.fetch;
+    btn.disabled = true; box.hidden = false; box.textContent = '正在連接…';
+    try { await fetch('/api/bot/' + bot, { method: 'POST' }); } catch (e) { box.textContent = '無法連接本機伺服器。'; btn.disabled = false; return; }
+    const tick = async () => {
+      let job;
+      try { job = ((await (await fetch('/api/bot', { cache: 'no-store' })).json()).jobs || {})[bot]; } catch (e) { job = null; }
+      if (!job || job.running) {
+        const last = job && (job.log || '').trim().split('\n').filter(Boolean).slice(-1)[0];
+        box.textContent = last || '處理中…';
+        setTimeout(tick, 1200); return;
+      }
+      if (job.code === 0) { box.textContent = '完成，正在重新載入…'; setTimeout(() => location.reload(), 1000); }
+      else { box.textContent = '未能完成，請稍後再試；詳情見「設定」中的記錄。'; btn.disabled = false; }
+    };
+    tick();
   }
 
   // ------------------------------------------------------------- tabs
   const TABS = ['home', 'collection', 'sets', 'open', 'meta', 'mine', 'value', 'settings'];
-  const MORE = ['collection', 'value', 'meta', 'settings'];
+  const MORE = ['value', 'settings', 'open', 'meta'];
+  const UNDER_SETTINGS = ['open', 'meta']; // reached from 設定
   let current = 'home';
   function showTab(name) {
     if (name === 'more') { $('#sheet').hidden = !$('#sheet').hidden; return; }
     $('#sheet').hidden = true;
     current = name;
-    $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
+    $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === name || (b.dataset.tab === 'settings' && UNDER_SETTINGS.includes(name))));
     $$('#bottom button').forEach(b => b.classList.toggle('on', b.dataset.tab === name || (b.dataset.tab === 'more' && MORE.includes(name))));
     $$('.tab').forEach(s => s.classList.toggle('on', s.id === 'tab-' + name));
     render();
@@ -483,7 +511,8 @@
   }
 
   // ======================================================== COLLECTION
-  const cf = { q: '', set: '', color: '', cat: '', rarities: [], owned: '', sort: 'id', limit: 120 };
+  // The collection page opens on the cards you own; a search from the home page looks at every card.
+  const cf = { q: '', set: '', color: '', cat: '', rarities: [], owned: 'have', sort: 'id', limit: 120 };
   /** Rarities to tick on the collection page, in the usual order (SP卡 shown as SP). */
   function collectionRarities() {
     return Array.from(new Set(RARITIES.map(r => E.normRarity(r)))).sort((a, b) => (RAR_ORDER.indexOf(a) + 1 || 99) - (RAR_ORDER.indexOf(b) + 1 || 99));
@@ -675,7 +704,7 @@
         </div>
         ${c.text || c.trigger ? `<div class="box effect">${effectHtml(c.text)}${c.trigger ? `<div style="margin-top:6px">${triggerHtml(c.trigger)}</div>` : ''}</div>` : ''}
         ${c.getInfo ? `<div class="muted small">獲取方法：${esc(c.getInfo)}</div>` : ''}
-        ${!c.text && !CARDS.length ? '<div class="notice small">未有官方中文效果：請先執行卡表 BOT（asia-tc.onepiece-cardgame.com）。</div>' : ''}
+        ${!c.text && !CARDS.length ? '<div class="notice small">未有官方中文效果：請先在主頁或「設定」下載卡表。</div>' : ''}
         ${usedIn.length ? `<div class="box"><div class="box-head"><span>用於我的牌組</span></div>${usedIn.map(d => `<div class="own-row"><span class="grow">${esc(d.name)}</span><span class="muted small">${d.entries.find(e => e.id === base).count} 張 · ${statusLabel(d.status)}</span></div>`).join('')}</div>` : ''}
       </div></div>`;
     $('#modal-body').onkeydown = e => { if (e.target.dataset.q && e.key === 'Enter') e.target.blur(); };
@@ -823,7 +852,6 @@
     const recent = [];
     for (const x of state.openLog) if (!recent.includes(x.id)) { recent.push(x.id); if (recent.length >= 16) break; }
     const decks = state.decks.filter(d => d.status !== 'sold');
-    const top = Object.keys(state.owned).map(id => ({ id, p: price(id) })).filter(x => x.p).sort((a, b) => b.p.hkd - a.p.hkd).slice(0, 12);
     const counts = st => state.decks.filter(d => d.status === st).length;
     el.innerHTML = `
       ${DEMO ? '<div class="demo-banner"><b>示範版</b>：卡圖、卡名、效果、價格及牌組均為示範資料（斯摩格 OP10-001 及 RG Luffy 卡表除外）。在此所作的修改只儲存於本機。正式版本請在電腦執行 <code>python3 serve.py</code>。</div>' : (CARDS.length ? '' : noDataNotice('卡表'))}
@@ -843,7 +871,7 @@
         <div class="actions">${serverOk ? '<button class="see" data-update="1">檢查新系列及卡圖</button>' : ''}<button class="see" data-go="sets">按類別查看 ›</button></div></div>
         <div id="h-update" class="muted small" hidden></div>
         ${homeSets.length ? `<div class="hscroll">${homeSets.map(x => `<button class="setcard${x.have ? '' : ' empty'}" data-set="${esc(x.code)}" title="${esc(SERIES_LABEL[x.code] || x.code)}">${NEW_SERIES.has(x.code) ? '<span class="new-badge">新</span>' : ''}${ring(x.pct, 54, Math.round(x.pct * 100) + '%')}
-          <b>${esc(x.code)}</b><small>${x.have}/${x.total}</small></button>`).join('')}</div>` : '<p class="muted">未有卡表。執行卡表 BOT 後，所有系列都會在此顯示。</p>'}</section>
+          <b>${esc(x.code)}</b><small>${x.have}/${x.total}</small></button>`).join('')}</div>` : '<p class="muted">未有卡表。按上面的「下載卡表」後，所有系列都會在此顯示。</p>'}</section>
       ${recent.length ? `<section class="home-sec"><div class="sec-head"><h2>最近加入</h2><button class="see" data-go="open">開箱 ›</button></div>
         <div class="hscroll">${recent.map(id => `<button class="mini" data-detail="${esc(id)}"><div class="thumb">${imgTag(id)}</div><small>${esc(id)}</small></button>`).join('')}</div></section>` : ''}
       <section class="home-sec"><div class="sec-head"><h2>我的牌組 <span class="count">${decks.length}</span></h2><button class="see" data-go="mine">全部 ›</button></div>
@@ -852,9 +880,7 @@
           const st = E.deckStatus(d.entries, available(d.id));
           return `<button class="deckcard" data-deck="${esc(d.id)}"><div class="grow"><b>${esc(d.name)}</b><small>${st.have}/${st.need} · ${statusLabel(d.status)}</small>
             <div class="bar ${barClass(st.pct)}"><i style="width:${(st.pct * 100).toFixed(0)}%"></i></div></div><div class="thumb">${imgTag(lead || '?')}</div></button>`;
-        }).join('')}</div>` : '<p class="muted">未有牌組。請到「熱門牌組」選擇一副。</p>'}</section>
-      ${top.length ? `<section class="home-sec"><div class="sec-head"><h2>最高價的卡</h2><button class="see" data-go="value">高價卡 ›</button></div>
-        <div class="hscroll">${top.map(x => `<button class="mini" data-detail="${esc(x.id)}"><div class="thumb">${imgTag(x.id)}</div><small class="price">${hk(x.p.hkd)}</small></button>`).join('')}</div></section>` : ''}`;
+        }).join('')}</div>` : '<p class="muted">未有牌組。請到「熱門牌組」選擇一副。</p>'}</section>`;
     const input = $('#h-q');
     let timer;
     input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => homeResults(input.value), 120); });
@@ -1484,6 +1510,10 @@
   document.addEventListener('click', e => {
     const t = e.target.closest('[data-detail]');
     if (t) return showDetail(t.dataset.detail);
+    const f = e.target.closest('[data-fetch]');
+    if (f) return runFetch(f);
+    const go = e.target.closest('[data-goto]');
+    if (go) return showTab(go.dataset.goto);
     const fx = e.target.closest('[data-fx]');
     if (fx) { settings().showEffects = !settings().showEffects; save(); render(); }
     const hide = e.target.closest('[data-hide]');
@@ -1612,7 +1642,7 @@
           ${sold ? `<span class="muted"> ${esc((d.soldAt || '').slice(0, 10))} · 售價 ${hk(d.soldPrice)}</span>` : ''}
         </div></div>
       <div class="money">
-        ${!sold && cost.unknown.length === d.entries.length ? '<span>市值 <span class="muted">未有價格（請執行價格 BOT 或輸入手動價格）</span></span>' : `
+        ${!sold && cost.unknown.length === d.entries.length ? '<span>市值 <span class="muted">未有價格（請在「設定」按「更新價格」，或輸入手動價格）</span></span>' : `
         <span>市值${sold ? '（售出時）' : ''} <b class="price">${hk(base)}</b>${!sold && cost.unknown.length ? ` <span class="muted">（${cost.unknown.length} 款未有價格）</span>` : ''}</span>
         ${!sold && st.missing ? `<span>補齊要 <b class="price">${hk(E.missingCost(st.rows, price).cost)}</b></span>` : ''}`}
         ${profit != null ? `<span>${sold ? '盈虧' : '預計盈虧'} <b class="${profit >= 0 ? 'ok' : 'bad'}">${profit >= 0 ? '+' : ''}${hk(profit)}</b></span>` : ''}
@@ -1755,7 +1785,7 @@
     const v = E.collectionValue(state.owned, price, minUnit(), isSec, state.graded);
     const hasBot = Object.keys(PRICES.prices || {}).length > 0;
     el.innerHTML = `
-      ${hasBot ? '' : `<div class="notice"><b>未有自動價格。</b> 請執行價格 BOT（悠々亭日版售價 × 匯率）：<pre>python3 bot/scrape_prices.py</pre>或在「設定」按「更新價格」。即使沒有 BOT，亦可在下方或卡的詳細頁自行輸入價格。</div>`}
+      ${hasBot ? '' : noDataNotice('價格')}
       <div class="stats">
         <span>SEC/異圖/SP 總值 <b class="price">${total(v.altTotal)}</b>（${v.altCopies} 張） ${eyeButton()}</span>
         <span id="vf-big"></span>
@@ -1909,6 +1939,11 @@
     const el = $('#tab-settings');
     const cs = window.OPCG_CARDS, ds = window.OPCG_DECKS;
     el.innerHTML = `
+      <div class="panel tools-panel"><h2>工具</h2>
+        <div class="tool-btns">
+          <button data-goto="open"><b>開箱</b><span>開箱後逐張記錄新卡</span></button>
+          <button data-goto="meta"><b>熱門牌組</b><span>比賽牌組清單，選一副加入我的牌組</span></button>
+        </div></div>
       <div class="cols">
         <div class="panel"><h2>資料</h2>
           <p>卡表：${cs ? `<b>${CARDS.length}</b> 張 · ${esc((cs.series || []).length)} 個系列 · 更新 ${esc((cs.scrapedAt || '').slice(0, 16).replace('T', ' '))}` : '<span class="warn">未有</span>'}</p>
@@ -1916,8 +1951,8 @@
           <p>價格：${PRICES.fetchedAt ? `<b>${Object.keys(PRICES.prices).length}</b> 款 · 更新 ${esc(PRICES.fetchedAt.slice(0, 16).replace('T', ' '))}` : '<span class="warn">未有</span>'} · 手動價 <b>${Object.keys(state.manualPrices).length}</b> 款</p>
           <div id="bot-box">${serverOk ? `
             <div class="actions"><button class="primary" data-bot="update">檢查新系列及卡圖</button><button data-bot="cards">只更新卡表（不下載卡圖）</button><button data-bot="decks">更新牌組清單</button><button data-bot="prices">更新價格</button>
-              ${help('「檢查新系列及卡圖」會重新讀取官方卡表，找出新系列及新卡，並只下載新增或已更換的卡圖。<br>第一次下載全部卡圖約需 30–60 分鐘，之後通常只需數分鐘。', 'BOT 說明')}</div>
-            <pre id="bot-log" class="muted" style="max-height:260px;overflow:auto"></pre>` : noDataNotice('伺服器').replace('未有伺服器資料。', 'BOT 需要在電腦上執行。')}</div>
+              ${help('「檢查新系列及卡圖」會重新讀取官方卡表，找出新系列及新卡，並只下載新增或已更換的卡圖。<br>第一次下載全部卡圖約需 30–60 分鐘，之後通常只需數分鐘。', '更新說明')}</div>
+            <pre id="bot-log" class="muted" style="max-height:260px;overflow:auto"></pre>` : '<p class="muted">更新卡表、卡圖、價格及牌組，需要使用電腦上的「OPCG 卡庫」。</p>'}</div>
         </div>
         <div class="panel" id="auto-panel"><h2>更新方式</h2>${autoPanelHtml()}</div>
         ${serverOk ? `<div class="panel" id="app-panel"><h2>程式版本</h2>
@@ -1929,7 +1964,7 @@
         <div class="panel"><h2>設定</h2>
           <label><input type="checkbox" id="set-par"${settings().includeParallels ? ' checked' : ''}> 計算牌組時計入異圖及 SP</label>
           ${help('勾選後，計算牌組是否齊卡時會一併計入異圖及 SP。售出牌組時會先扣除普通版。', '異圖說明')}
-          <h3 style="margin-top:16px">價格 ${help('自動價格 = 悠々亭日版售價（JPY）× 匯率 × 係數。<br>港版／亞洲中文版的行情通常與日版不同，可用係數調整（例如 0.8）。<br>手動價格永遠優先。<br>匯率留空即使用 BOT 最近取得的匯率（' + esc(PRICES.jpyToHkd || DEFAULT_RATE + '，預設值') + '）。', '價格計算說明')}</h3>
+          <h3 style="margin-top:16px">價格 ${help('自動價格 = 悠々亭日版售價（JPY）× 匯率 × 係數。<br>港版／亞洲中文版的行情通常與日版不同，可用係數調整（例如 0.8）。<br>手動價格永遠優先。<br>匯率留空即使用最近一次更新價格時取得的匯率（' + esc(PRICES.jpyToHkd || DEFAULT_RATE + '，預設值') + '）。', '價格計算說明')}</h3>
           <div class="toolbar">
             <label>1 JPY = <input id="set-rate" type="number" step="0.0001" min="0" style="width:100px" placeholder="${esc(PRICES.jpyToHkd || DEFAULT_RATE)}"> HKD</label>
             <label>係數 × <input id="set-factor" type="number" step="0.05" min="0" style="width:80px"></label>
@@ -1978,10 +2013,7 @@
     });
     const theme = $('#theme');
     theme.value = document.documentElement.dataset.theme || '';
-    theme.addEventListener('change', () => {
-      if (theme.value) document.documentElement.dataset.theme = theme.value; else delete document.documentElement.dataset.theme;
-      try { localStorage.setItem('opcg-theme', theme.value); } catch (e) { /* ignore */ }
-    });
+    theme.addEventListener('change', () => setTheme(theme.value));
     $('#wipe').addEventListener('click', async () => {
       if (!(await ask('確定要清除所有卡庫及牌組資料？建議先匯出備份。', { ok: '清除', danger: true }))) return;
       state = blankState(); save(); toast('已清除'); renderSettings();
@@ -2011,7 +2043,7 @@
       setTimeout(() => location.reload(), 4000);
     }
     else if (name && job.code === 0) { toast('完成，正在重新載入…'); setTimeout(() => location.reload(), 1200); }
-    else if (name && job.code) toast('BOT 執行失敗，請查看記錄');
+    else if (name && job.code) toast('更新未能完成，請查看下方記錄');
   }
 
   function download(name, text, type) {
@@ -2028,7 +2060,36 @@
   }
 
   // ---------------------------------------------------------------- boot
+  // Light / dark: '' follows the computer, 'light' or 'dark' is the user's own choice.
+  // The top-bar button flips between light and dark; 設定 also offers 跟系統.
+  const darkQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+  function isDark() {
+    const t = document.documentElement.dataset.theme;
+    return t ? t === 'dark' : !!(darkQuery && darkQuery.matches);
+  }
+  function paintThemeBtn() {
+    const b = $('#theme-btn');
+    if (!b) return;
+    const dark = isDark();
+    b.classList.toggle('is-dark', dark);
+    b.querySelector('.theme-label').textContent = dark ? '淺色' : '深色';
+    b.title = dark ? '轉為淺色' : '轉為深色';
+    b.setAttribute('aria-label', b.title);
+  }
+  function setTheme(v) {
+    if (v) document.documentElement.dataset.theme = v; else delete document.documentElement.dataset.theme;
+    try { localStorage.setItem('opcg-theme', v || ''); } catch (e) { /* ignore */ }
+    const sel = $('#theme');
+    if (sel) sel.value = v || '';
+    paintThemeBtn();
+  }
   try { const t = localStorage.getItem('opcg-theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) { /* ignore */ }
+  if ($('#theme-btn')) $('#theme-btn').addEventListener('click', () => setTheme(isDark() ? 'light' : 'dark'));
+  if (darkQuery) {
+    const onSys = () => paintThemeBtn();
+    if (darkQuery.addEventListener) darkQuery.addEventListener('change', onSys); else if (darkQuery.addListener) darkQuery.addListener(onSys);
+  }
+  paintThemeBtn();
   load().then(() => {
     let tab = 'home';
     try { tab = localStorage.getItem('opcg-tab') || tab; } catch (e) { /* ignore */ }
