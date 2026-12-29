@@ -403,12 +403,29 @@
       <div class="actions"><button class="primary" data-fetch="${f.bot}">${esc(f.btn)}</button>${f.note ? `<span class="muted small">${esc(f.note)}</span>` : ''}</div>
       <div class="muted small fetch-log" hidden></div></div>`;
   }
+  const JOB_NAMES = {
+    cards: '下載卡表', 'cards-images': '下載卡表及卡圖', update: '檢查新系列及卡圖', decks: '下載熱門牌組',
+    prices: '更新價格', products: '查看最新發售日期', auto: '自動更新', 'auto-check': '自動更新',
+    'auto-update': '自動更新', 'app-check': '檢查程式版本', 'app-update': '更新程式',
+  };
+  /** Ask the server to run a bot. Resolves to { ok } when it runs (or was already running), or
+   *  { msg } explaining why not: another update is using the data, or the server said no. */
+  async function startBot(name) {
+    let r;
+    try { r = await fetch('/api/bot/' + name, { method: 'POST' }); } catch (e) { return { msg: '無法連接本機伺服器。' }; }
+    if (r.status === 401) return { msg: '登入已過期，請重新整理頁面。' };
+    const j = await r.json().catch(() => null);
+    if (!r.ok || !j || !j.ok) return { msg: '伺服器未能執行（代碼 ' + r.status + '），請稍後再試。' };
+    if (j.started || j.busy === name) return { ok: true };
+    return { msg: `「${JOB_NAMES[j.busy] || j.busy}」正在進行，完成後再按一次。`, busy: j.busy };
+  }
   /** A notice's button: run the bot, show its progress in the notice, reload when done. */
   async function runFetch(btn) {
     const box = btn.closest('.notice').querySelector('.fetch-log');
     const bot = btn.dataset.fetch;
     btn.disabled = true; box.hidden = false; box.textContent = '正在連接…';
-    try { await fetch('/api/bot/' + bot, { method: 'POST' }); } catch (e) { box.textContent = '無法連接本機伺服器。'; btn.disabled = false; return; }
+    const st = await startBot(bot);
+    if (!st.ok) { box.textContent = st.msg; btn.disabled = false; return; }
     const tick = async () => {
       let job;
       try { job = ((await (await fetch('/api/bot', { cache: 'no-store' })).json()).jobs || {})[bot]; } catch (e) { job = null; }
@@ -767,9 +784,8 @@
     btn.disabled = true;
     box.hidden = false;
     box.textContent = '正在連接官方網站…';
-    try {
-      await fetch('/api/bot/update', { method: 'POST' });
-    } catch (e) { box.textContent = '無法連接本機伺服器。請用 OPCG-Start.command 開啟本程式。'; btn.disabled = false; return; }
+    const st = await startBot('update');
+    if (!st.ok) { box.textContent = st.msg; btn.disabled = false; return; }
     const tick = async () => {
       let job;
       try { job = ((await (await fetch('/api/bot', { cache: 'no-store' })).json()).jobs || {}).update; } catch (e) { job = null; }
@@ -822,7 +838,8 @@
   async function runReleases(btn) {
     const box = $('#h-releases');
     btn.disabled = true; box.hidden = false; box.textContent = '正在讀取官網產品列表…';
-    try { await fetch('/api/bot/products', { method: 'POST' }); } catch (e) { box.textContent = '無法連接本機伺服器。'; btn.disabled = false; return; }
+    const st = await startBot('products');
+    if (!st.ok) { box.textContent = st.msg; btn.disabled = false; return; }
     const tick = async () => {
       let job;
       try { job = ((await (await fetch('/api/bot', { cache: 'no-store' })).json()).jobs || {}).products; } catch (e) { job = null; }
@@ -1930,7 +1947,8 @@
     if (b.dataset.bound) return;
     b.dataset.bound = '1';
     b.addEventListener('click', async () => {
-      await fetch('/api/bot/' + b.dataset.bot, { method: 'POST' });
+      const st = await startBot(b.dataset.bot);
+      if (!st.ok) { toast(st.msg); if (st.busy && st.busy !== 'auto-update') pollBot(st.busy); return; }
       if (b.dataset.bot === 'auto') autoInfo = null;
       pollBot(b.dataset.bot);
     });

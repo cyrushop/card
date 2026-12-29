@@ -9,6 +9,7 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bot"))
+import atomic  # noqa: E402
 import don  # noqa: E402
 import scrape_cards  # noqa: E402
 import scrape_decks  # noqa: E402
@@ -591,6 +592,47 @@ class ProductBot(unittest.TestCase):
                          "sleeves and other products without a series code are left out")
         self.assertEqual(items[1]["url"], "https://asia-tc.onepiece-cardgame.com/products/op18.html")
         self.assertEqual(items[0]["title"], "起始牌組 沙漠公主與海賊們【ST-37】")
+
+
+class SafeWrites(unittest.TestCase):
+    """A run stopped half way must leave the previous complete file, never a cut-off one."""
+
+    def test_old_file_survives_a_failed_write(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            atomic.write_data(d, "prices", "OPCG_PRICES", {"prices": {"OP01-001": {"history": [["2026-01-01", 100]]}}})
+            real = json.dumps
+
+            class Stop(Exception):
+                pass
+
+            def cut_off(*a, **kw):
+                raise Stop()
+            atomic.json.dumps = cut_off
+            try:
+                with self.assertRaises(Stop):
+                    atomic.write_data(d, "prices", "OPCG_PRICES", {"prices": {}})
+            finally:
+                atomic.json.dumps = real
+            with open(os.path.join(d, "prices.json"), encoding="utf-8") as f:
+                self.assertIn("OP01-001", json.load(f)["prices"])
+            with open(os.path.join(d, "prices.js"), encoding="utf-8") as f:
+                self.assertTrue(f.read().startswith("window.OPCG_PRICES = {"))
+
+    def test_a_write_cut_off_mid_file_leaves_only_a_side_file(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "cards.json")
+            atomic.write_text(path, '{"cards": [1]}')
+            real_replace = atomic.os.replace
+            atomic.os.replace = lambda *a: (_ for _ in ()).throw(KeyboardInterrupt())
+            try:
+                with self.assertRaises(KeyboardInterrupt):
+                    atomic.write_text(path, '{"cards": [1, 2]}')
+            finally:
+                atomic.os.replace = real_replace
+            with open(path, encoding="utf-8") as f:
+                self.assertEqual(json.load(f), {"cards": [1]})
 
 
 if __name__ == "__main__":

@@ -19,6 +19,7 @@ import time
 from urllib.parse import urljoin, urlparse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import atomic  # noqa: E402
 import don  # noqa: E402
 import htmldom  # noqa: E402
 import net  # noqa: E402
@@ -239,10 +240,8 @@ def download_images(cards, delay):
             print(f"  ! image {c['id']}: {e}", file=sys.stderr)
         if (new + changed) and (new + changed) % 50 == 0:
             print(f"  images: {new} new, {changed} updated ({i + 1}/{len(todo)} checked)")
-            with open(manifest_path, "w", encoding="utf-8") as f:
-                json.dump(manifest, f)
-    with open(manifest_path, "w", encoding="utf-8") as f:
-        json.dump(manifest, f)
+            atomic.write_json(manifest_path, manifest)
+    atomic.write_json(manifest_path, manifest)
     if shrunk:
         print(f"Images: {shrunk} existing pictures compressed to WebP")
     print(f"Images: {new} new, {changed} updated, in {img_dir}")
@@ -341,12 +340,7 @@ def write_output(cards, series, last_update=None):
         "lastUpdate": last_update or {},
         "cards": cards,
     }
-    with open(os.path.join(DATA, "cards.json"), "w", encoding="utf-8") as f:
-        json.dump(payload, f, ensure_ascii=False)
-    with open(os.path.join(DATA, "cards.js"), "w", encoding="utf-8") as f:
-        f.write("window.OPCG_CARDS = ")
-        json.dump(payload, f, ensure_ascii=False)
-        f.write(";\n")
+    atomic.write_data(DATA, "cards", "OPCG_CARDS", payload)
     print(f"Wrote {len(cards)} cards to {DATA}/cards.json and cards.js")
 
 

@@ -10,7 +10,6 @@ Standard library only. Waits about 1 s between requests.
 """
 import argparse
 import html
-import json
 import os
 import re
 import sys
@@ -18,6 +17,7 @@ import time
 from urllib.parse import urljoin
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import atomic  # noqa: E402
 import net  # noqa: E402
 
 BASE = "https://asia-tc.onepiece-cardgame.com/products/"
@@ -69,12 +69,7 @@ def main(argv=None):
     items = sorted(found.values(), key=lambda p: (p["date"], p["code"]), reverse=True)
     payload = {"source": BASE, "fetchedAt": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "products": items}
     os.makedirs(DATA, exist_ok=True)
-    with open(os.path.join(DATA, "products.json"), "w", encoding="utf-8") as f:
-        json.dump(payload, f, ensure_ascii=False)
-    with open(os.path.join(DATA, "products.js"), "w", encoding="utf-8") as f:
-        f.write("window.OPCG_PRODUCTS = ")
-        json.dump(payload, f, ensure_ascii=False)
-        f.write(";\n")
+    atomic.write_data(DATA, "products", "OPCG_PRODUCTS", payload)
     today = time.strftime("%Y-%m-%d")
     soon = [p for p in items if p["date"] > today]
     print("更新結果：")
