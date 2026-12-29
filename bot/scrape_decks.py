@@ -18,7 +18,6 @@ Standard library only. Waits about 1 s between requests.
 """
 import argparse
 import hashlib
-import json
 import os
 import re
 import sys
@@ -26,6 +25,7 @@ import time
 from urllib.parse import parse_qs, unquote, urljoin, urlparse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import atomic  # noqa: E402
 import htmldom  # noqa: E402
 import net  # noqa: E402
 
@@ -197,12 +197,7 @@ def main(argv=None):
 
     os.makedirs(DATA, exist_ok=True)
     payload = {"source": START, "scrapedAt": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "decks": decks}
-    with open(os.path.join(DATA, "decks.json"), "w", encoding="utf-8") as f:
-        json.dump(payload, f, ensure_ascii=False)
-    with open(os.path.join(DATA, "decks.js"), "w", encoding="utf-8") as f:
-        f.write("window.OPCG_DECKS = ")
-        json.dump(payload, f, ensure_ascii=False)
-        f.write(";\n")
+    atomic.write_data(DATA, "decks", "OPCG_DECKS", payload)
     print(f"Wrote {len(decks)} decks to {DATA}/decks.json and decks.js")
     if not decks:
         print("No decks found. Run with --save-html and check data/raw/.", file=sys.stderr)

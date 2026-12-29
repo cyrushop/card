@@ -29,6 +29,7 @@ import time
 from urllib.parse import urljoin
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import atomic  # noqa: E402
 import don  # noqa: E402
 import htmldom  # noqa: E402
 import net  # noqa: E402
@@ -297,13 +298,7 @@ def main(argv=None):
         "jpyToHkd": rate,
         "prices": merge(old, found, today),
     }
-    os.makedirs(DATA, exist_ok=True)
-    with open(os.path.join(DATA, "prices.json"), "w", encoding="utf-8") as f:
-        json.dump(payload, f, ensure_ascii=False)
-    with open(os.path.join(DATA, "prices.js"), "w", encoding="utf-8") as f:
-        f.write("window.OPCG_PRICES = ")
-        json.dump(payload, f, ensure_ascii=False)
-        f.write(";\n")
+    atomic.write_data(DATA, "prices", "OPCG_PRICES", payload)
     print(f"Wrote {len(found)} new prices ({len(payload['prices'])} total) to {DATA}/prices.json")
     if not found:
         print("No prices found. Run with --save-html and check data/raw/.", file=sys.stderr)

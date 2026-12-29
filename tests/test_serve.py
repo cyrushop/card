@@ -9,6 +9,7 @@ import os
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from http.server import ThreadingHTTPServer
 
@@ -143,6 +144,90 @@ class Pin(ServerCase):
         self.assertNotIn("Secure", h["Set-Cookie"])
         s, _, h = self.req("POST", "/login", b"pin=4321", dict(form, **{"X-Forwarded-Proto": "https"}))
         self.assertIn("Secure", h["Set-Cookie"])
+
+
+class OtherSites(ServerCase):
+    """Another web site must not be able to use the computer version's server."""
+
+    def test_names_other_than_this_computer_are_refused(self):
+        # DNS rebinding: a site's own name pointing at 127.0.0.1 arrives with that name as Host.
+        self.assertEqual(self.req("GET", "/api/state", headers={"Host": "evil.example:8765"})[0], 403)
+        self.assertEqual(self.req("PUT", "/api/state", {"owned": {}}, {"Host": "evil.example"})[0], 403)
+        for host in ("localhost:8765", "127.0.0.1:8765", "[::1]:8765", "192.168.1.20:8765", "my-mac.local:8765"):
+            self.assertEqual(self.req("GET", "/api/state", headers={"Host": host})[0], 200, host)
+
+    def test_changes_from_another_origin_are_refused(self):
+        host = f"127.0.0.1:{self.port}"
+        for origin in ("https://evil.example", "null", "http://localhost:9999"):
+            h = {"Host": host, "Origin": origin}
+            self.assertEqual(self.req("POST", "/api/quit", b"", h)[0], 403, origin)
+            self.assertEqual(self.req("POST", "/api/bot/prices", b"", h)[0], 403, origin)
+            self.assertEqual(self.req("PUT", "/api/state", {"owned": {}}, h)[0], 403, origin)
+        # The app's own page: same origin as the address it was opened at.
+        st = self.req("PUT", "/api/state", {"owned": {"OP01-001": 1}}, {"Host": host, "Origin": f"http://{host}"})
+        self.assertEqual(st[0], 200, st[1])
+
+    def test_online_version_keeps_its_own_host_name(self):
+        serve.CLOUD = True
+        try:
+            st = self.req("GET", "/api/auto", headers={"Host": "opcg-xyz.a.run.app"})
+            self.assertEqual(st[0], 200)
+            h = {"Host": "opcg-xyz.a.run.app", "Origin": "https://evil.example"}
+            self.assertEqual(self.req("POST", "/api/bot/prices", b"", h)[0], 403)
+            # The app's own page online, with or without a port in Host.
+            for host in ("opcg-xyz.a.run.app", "opcg-xyz.a.run.app:443"):
+                st = self.req("GET", "/api/state", headers={"Host": host})
+                rev = (json.loads(st[1]).get("state") or {}).get("rev") or 0
+                st = self.req("PUT", "/api/state", {"owned": {}, "rev": rev},
+                              {"Host": host, "Origin": "https://opcg-xyz.a.run.app"})
+                self.assertEqual(st[0], 200, (host, st[1]))
+        finally:
+            serve.CLOUD = False
+
+
+class OneUpdateAtATime(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.saved = (serve.DATA, dict(serve.jobs), dict(serve.BOTS))
+        serve.DATA = self.tmp.name
+        serve.jobs.clear()
+
+    def tearDown(self):
+        serve.DATA = self.saved[0]
+        serve.jobs.clear(); serve.jobs.update(self.saved[1])
+        serve.BOTS.clear(); serve.BOTS.update(self.saved[2])
+        self.tmp.cleanup()
+
+    def test_jobs_that_write_data_wait_for_each_other(self):
+        serve.jobs["auto-check"] = {"running": True}
+        self.assertEqual(serve.run_bot("cards"), "auto-check")
+        self.assertEqual(serve.run_bot("update"), "auto-check")
+        self.assertEqual(serve.run_bot("auto-check"), "auto-check")
+        self.assertNotIn("cards", serve.jobs, "nothing was started")
+
+    def test_a_running_daily_job_counts_too(self):
+        with open(os.path.join(self.tmp.name, "auto-update.lock"), "w") as f:
+            f.write("1")
+        self.assertEqual(serve.run_bot("prices"), "auto-update")
+
+    def test_a_bot_that_cannot_start_is_not_left_running(self):
+        serve.BOTS["broken"] = [os.path.join(self.tmp.name, "missing.py")]
+        real = serve.subprocess.Popen
+
+        def boom(*a, **kw):
+            raise OSError("cannot start")
+        serve.subprocess.Popen = boom
+        try:
+            self.assertIsNone(serve.run_bot("broken"))
+            for _ in range(100):
+                if not serve.jobs["broken"]["running"]:
+                    break
+                time.sleep(0.02)
+        finally:
+            serve.subprocess.Popen = real
+        self.assertFalse(serve.jobs["broken"]["running"])
+        self.assertEqual(serve.jobs["broken"]["code"], 1)
+        self.assertIn("cannot start", serve.jobs["broken"]["log"])
 
 
 class CloudMode(unittest.TestCase):

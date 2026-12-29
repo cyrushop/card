@@ -23,6 +23,7 @@ Standard library only.
 """
 import argparse
 import hmac
+import ipaddress
 import json
 import mimetypes
 import os
@@ -55,6 +56,10 @@ BOTS = {
     "app-update": [os.path.join(ROOT, "bot", "self_update.py")],
 }
 LOCAL_ONLY_BOTS = ("app-check", "app-update")
+# Jobs that write the data folder. Only one of them runs at a time, so two bots never write the
+# same files together (for example 「下載卡表」 while the half-hourly automatic update reads cards).
+DATA_WRITERS = ("cards", "cards-images", "update", "decks", "prices", "products", "auto", "auto-check")
+AUTO_LOCK_STALE = 4 * 3600  # same as bot/auto_update.py
 
 
 def drop_local_only_bots():
@@ -81,36 +86,64 @@ jobs = {}  # name -> {"running", "log", "code", "started"}
 lock = threading.Lock()
 
 
+def auto_update_running():
+    """True while bot/auto_update.py holds its lock: the online daily job, or an update started
+    outside this server."""
+    path = os.path.join(DATA, "auto-update.lock")
+    try:
+        return time.time() - os.path.getmtime(path) < AUTO_LOCK_STALE
+    except OSError:
+        return False
+
+
+def busy_with(name):
+    """The job that stops `name` from starting now, or None. Call with `lock` held."""
+    if jobs.get(name, {}).get("running"):
+        return name
+    if name in DATA_WRITERS:
+        for other in DATA_WRITERS:
+            if jobs.get(other, {}).get("running"):
+                return other
+        if auto_update_running():
+            return "auto-update"
+    return None
+
+
 def run_bot(name):
+    """Start a bot. Returns None when it started, else the name of the job that is in the way."""
     with lock:
-        if jobs.get(name, {}).get("running"):
-            return False
+        other = busy_with(name)
+        if other:
+            return other
         jobs[name] = {"running": True, "log": "", "code": None, "started": time.time()}
 
     def work():
-        env = dict(os.environ, OPCG_DATA=DATA)
-        proc = subprocess.Popen([sys.executable, "-u", "-I"] + BOTS[name], cwd=ROOT, env=env,
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                                encoding="utf-8", errors="replace")
-        for line in proc.stdout:
+        code = 1
+        try:
+            env = dict(os.environ, OPCG_DATA=DATA)
+            proc = subprocess.Popen([sys.executable, "-u", "-I"] + BOTS[name], cwd=ROOT, env=env,
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                    encoding="utf-8", errors="replace")
+            for line in proc.stdout:
+                with lock:
+                    jobs[name]["log"] = (jobs[name]["log"] + line)[-20000:]
+            code = proc.wait()
+        except Exception as e:  # could not start: record it, and never leave the job marked as running
             with lock:
-                jobs[name]["log"] = (jobs[name]["log"] + line)[-20000:]
-        code = proc.wait()
-        with lock:
-            jobs[name].update(running=False, code=code)
+                jobs[name]["log"] += f"\nError: {e}\n"
+        finally:
+            with lock:
+                jobs[name].update(running=False, code=code)
 
     threading.Thread(target=work, daemon=True).start()
-    return True
+    return None
 
 
 def auto_check_loop():
     """Computer version: while the app is open, run the updates that are due."""
     time.sleep(120)
     while True:
-        with lock:
-            busy = any(j.get("running") for j in jobs.values())
-        if not busy:
-            run_bot("auto-check")
+        run_bot("auto-check")  # does nothing while another update is running
         time.sleep(AUTO_CHECK_EVERY)
 
 
@@ -179,6 +212,49 @@ class Handler(SimpleHTTPRequestHandler):
         super().end_headers()
 
     # ----------------------------------------------------------- auth
+    def _host_ok(self):
+        """Computer version: only answer requests addressed to this computer by an IP address or
+        'localhost'. A web page under another name that points at 127.0.0.1 (DNS rebinding) is
+        refused. The online version sits behind Cloud Run and IAP / the PIN instead."""
+        if CLOUD:
+            return True
+        host = (self.headers.get("Host") or "").strip().lower()
+        if host.startswith("["):  # [::1]:8765
+            host = host[1:].split("]", 1)[0]
+        elif host.count(":") == 1:
+            host = host.split(":", 1)[0]
+        if host == "localhost" or host.endswith(".local"):  # .local: the Mac's name on home Wi-Fi (Bonjour)
+            return True
+        try:
+            ipaddress.ip_address(host)
+            return True
+        except ValueError:
+            return False
+
+    def _origin_ok(self):
+        """A change (POST / PUT) must come from the app's own pages: a browser adds Origin to such
+        requests, so another web site cannot stop the server, start bots or replace the collection.
+        Requests without Origin (curl, the Mac launcher) are allowed."""
+        origin = self.headers.get("Origin")
+        if origin is None:
+            return True
+        got = urlsplit(origin.strip().lower())
+        if not CLOUD:
+            host = (self.headers.get("Host") or "").strip().lower()
+            return got.netloc == host != ""
+        # Online: Cloud Run / a proxy may add or drop the :443 port, or pass the name the browser
+        # used in X-Forwarded-Host, so compare names only.
+        names = {(self.headers.get(h) or "").strip().lower().rsplit(":", 1)[0]
+                 for h in ("Host", "X-Forwarded-Host")}
+        return bool(got.hostname) and got.hostname in names
+
+    def _foreign(self, change=False):
+        """True when the request was refused for coming from somewhere else."""
+        if not self._host_ok() or (change and not self._origin_ok()):
+            self.send_error(403, "Refused: not from the OPCG app")
+            return True
+        return False
+
     def _email_ok(self):
         if not ALLOWED_EMAILS:
             return True
@@ -213,14 +289,14 @@ class Handler(SimpleHTTPRequestHandler):
 
     # -------------------------------------------------------- methods
     def do_HEAD(self):
-        if self._deny():
+        if self._foreign() or self._deny():
             return
         if self._route()[0] is None:
             return self.send_error(404)
         return super().do_HEAD()
 
     def do_GET(self):
-        if self._deny():
+        if self._foreign() or self._deny():
             return
         if self.path in ("/", "/index.html"):
             self.send_response(302)
@@ -247,7 +323,7 @@ class Handler(SimpleHTTPRequestHandler):
         return super().do_GET()
 
     def do_PUT(self):
-        if self._deny():
+        if self._foreign(change=True) or self._deny():
             return
         if self.path != "/api/state":
             return self.send_error(404)
@@ -281,6 +357,8 @@ class Handler(SimpleHTTPRequestHandler):
         return self._json({"ok": True, "rev": state["rev"]})
 
     def do_POST(self):
+        if self._foreign(change=True):
+            return None
         if self.path == "/login" and PIN:
             if not self._email_ok():
                 return self.send_error(403, "This Google account is not allowed")
@@ -306,8 +384,9 @@ class Handler(SimpleHTTPRequestHandler):
             name = self.path.rsplit("/", 1)[1]
             if name not in BOTS:
                 return self.send_error(404)
-            started = run_bot(name)
-            return self._json({"ok": True, "started": started})
+            busy = run_bot(name)
+            # started: False with busy = the job in the way (the same name when it is already running).
+            return self._json({"ok": True, "started": busy is None, "busy": busy})
         return self.send_error(404)
 
 
